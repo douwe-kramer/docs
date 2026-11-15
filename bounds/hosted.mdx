@@ -86,8 +86,11 @@ The overview shows the lifetime decision and refusal counts, device sync health,
 
 `/dashboard/<env>/bounds/coverage` lists the windows each device declared, with its
 state, the mirrored and excluded counts, the declared gaps, the row digest and the
-receipt time, filterable by device. A window reads `attested` only when the device
-signature verified and the stored rows matched it.
+receipt time, filterable by device. Decisions a device mirrored before its first
+window appear separately as `pre_coverage`: they are stored rows nobody signed a
+statement about, so they are named rather than folded into a window. A window
+reads `attested` only when the device signature verified and the stored rows
+matched it.
 
 Both pages use a keyset cursor: **Older** continues exactly where the page ended, and the filters live in the URL, so a filtered view can be shared or reloaded. The overview requests three reviews and five decisions; the full pages request twenty rows per page.
 
