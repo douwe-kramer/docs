@@ -38,8 +38,8 @@ After sign-in, select the Attesso organization that owns the action. Every tool
 requires that organization and an entitled subscription (`active` or
 `past_due`). A missing organization returns `ORG_REQUIRED`; an unentitled
 organization returns `SUBSCRIPTION_REQUIRED`. Live access also requires a
-client approved for Attesso live. Approved clients and organizations are
-checked before any tool work.
+client approved for Attesso live. The approved client is checked before any
+tool work.
 
 An approved live Mandate is the same billable event and fee as any other live
 approval. Test approvals are not billable.
@@ -276,8 +276,8 @@ do not rewrite it into a new request under the same authority.
 - Reusing a `request_id` with different terms returns `IDEMPOTENCY_CONFLICT`.
 - A tenant with too many open mandates returns `OPEN_MANDATE_LIMIT`.
 - On live, a missing organization returns `ORG_REQUIRED`, an unentitled
-  organization returns `SUBSCRIPTION_REQUIRED`, and unapproved clients or
-  organizations are refused before tool work.
+  organization returns `SUBSCRIPTION_REQUIRED`, and an unapproved client is
+  refused before tool work.
 - Approval is always the subject's hosted passkey ceremony. There is no approve
   tool and no API-key approval path.
 
