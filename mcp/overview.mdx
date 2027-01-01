@@ -50,6 +50,11 @@ API-key integrations keep the opening client-side.
 
 Live receipts verify against `https://mcp.attesso.com/.well-known/jwks.json`.
 
+Live access is opened in stages: the client must be approved and the
+organization enabled. To connect a new client, email `info@attesso.com` with
+its name and its OAuth client-metadata URL. A new organization is enabled after
+the free test loop completes.
+
 ## Test endpoint
 
 The test endpoint is free and uses test-plane data. It does not authorize live
@@ -95,6 +100,94 @@ active subscription.
 If your client cannot complete the loop, send the `request_id` and the exact
 error. We will reproduce it and tell you whether the failure is in the client,
 the endpoint, or the action.
+
+## Start with the free test endpoint
+
+The test endpoint is free, needs no subscription and no client approval. The
+shortest path is:
+
+1. Add `https://mcp-test.attesso.com/mcp` as a remote HTTP MCP server in a
+   client that supports OAuth 2.1, or use the Hermes CLI:
+
+   ```sh
+   hermes mcp add attesso-test --url https://mcp-test.attesso.com/mcp --auth oauth
+   hermes mcp login attesso-test
+   ```
+
+2. Paste the prompt under "Copy this prompt into the agent" into the connected
+   agent.
+3. Run the checks under "Test-driven workflow".
+
+For live, the endpoint requires an approved client and an approved organization.
+See [Connect the live endpoint](#connect-the-live-endpoint) and email
+`info@attesso.com` to have a client approved.
+
+## Test-driven workflow
+
+Write the assertion before you call the tool, one small check at a time:
+decide the check, write what green looks like, run it, confirm that only this
+check failed, make the smallest change, and run again. Keep each pass short. A
+failed assertion tells you whether the fault is in the client, the endpoint or
+the action, and you stop at that step instead of building on an unverified
+response.
+
+Download the zero-dependency checker and run the contract checks without a
+token, or verify a receipt offline:
+
+```sh
+curl -O https://raw.githubusercontent.com/douwe-kramer/docs/main/examples/mcp-tdd.mjs
+node mcp-tdd.mjs protocol https://mcp-test.attesso.com/mcp
+ATTESSO_MCP_TOKEN=... node mcp-tdd.mjs tools https://mcp-test.attesso.com/mcp
+node mcp-tdd.mjs receipt receipt.json
+```
+
+Each line prints `ok N` or `not ok N`; the exit code is 0 only when every check
+passes. For the tools check, use the bearer access token your MCP client
+obtained; `request_id` and the other inputs are unchanged.
+
+Drive the loop through your agent with one assertion per step:
+
+| Step | Call | Green means | If it is red |
+| --- | --- | --- | --- |
+| 1. Ask | `request_spend` with a stable `request_id`, amount, currency, merchant and purpose | `state` is `PENDING_APPROVAL` and `approval_url` is present | Fix the input; do not approve or execute |
+| 2. Stay pending | `approval_status` before the human approves | `state` is still `PENDING_APPROVAL` | Pending is not permission; stop |
+| 3. Replay | `request_spend` again with the same `request_id` and terms | Same `mandate_id`; no second mandate | Reusing an id with different terms returns `IDEMPOTENCY_CONFLICT` |
+| 4. Approve | The human opens `approval_url` and approves with a passkey | `approval_status` becomes `ACTIVE` and returns `approved_at` | The client cannot approve; show the URL again |
+| 5. Refuse an over-cap action | `authorize_action` with an amount above the approved amount | `decision` is `DENY` and `can_execute` is `false` | A refusal is a result, not a tool error; do not retry it |
+| 6. Allow the exact action | `authorize_action` with the approved terms and a new `request_id` | `decision` is `ALLOW`, `can_execute` is `true` | Execute nothing until this is green |
+| 7. Commit once | `commit_action` with the authorize `request_id` and an `external_action_reference` | `state` is `COMMITTED` and `receipt_ready` is `true` | A repeat with the same `request_id` returns the stored result; a new `request_id` is rejected |
+| 8. Receipt | `get_receipt`, then `mcp-tdd.mjs receipt receipt.json` | Every check `ok`; the seven events are in order; a tampered copy fails | Do not claim the record verifies until this is green |
+
+A complete run has the seven events listed under "Receipt verification" in
+order. A mandate with refused attempts carries extra events around them, so the
+check requires the seven in order rather than exactly seven rows.
+
+## Copy this prompt into the agent
+
+After the client is connected to `https://mcp-test.attesso.com/mcp`, paste this
+into the conversation:
+
+```text
+Run one test-first pass on the Attesso MCP test endpoint. Assert each step
+before you call the next, and stop at the first response that does not match.
+
+1. Call request_spend with request_id "first-2027-01-01-01", amount_minor 4200,
+   currency EUR, merchant "Acme Components", purpose "Invoice 2026-0042".
+   Assert state is PENDING_APPROVAL and approval_url is present. Show me the URL
+   and wait. Do not execute anything.
+2. After I say I approved it, call approval_status until state is ACTIVE.
+3. Call authorize_action with request_id "first-2027-01-01-02", the same
+   mandate_id, amount_minor 4200, currency EUR, merchant "Acme Components" and
+   purpose "Invoice 2026-0042". Assert decision is ALLOW and can_execute is true
+   before doing anything else.
+4. Call commit_action with request_id "first-2027-01-01-02", the
+   authorization_id and external_action_reference "demo-001".
+5. Call get_receipt and report mandate_id, decision, the receipt kid and the
+   event types in order.
+
+If any response is not what the assertion says, stop and send me the request_id
+and the exact error.
+```
 
 ## Connect the live endpoint
 
