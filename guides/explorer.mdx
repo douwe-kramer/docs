@@ -1,0 +1,107 @@
+---
+title: "Check a payment in the explorer"
+description: "One link that shows who approved an agent payment and lets anyone verify the record."
+icon: "search"
+---
+
+When a merchant, issuer or buyer questions an agent payment, send them one
+explorer link for that authorization. The link opens a page on
+`approve.attesso.com/explorer` with no account and no API key. The page checks
+the signed record in the recipient's browser against Attesso's published keys
+and lets them download the record to verify again later.
+
+## Mint a link
+
+Mint one link for an `ALLOW` authorization with your API key:
+
+```sh
+curl -sS -X POST \
+  -H "Authorization: Bearer $ATTESSO_API_KEY" \
+  https://api.attesso.com/v1/authorizations/$AUTHORIZATION_ID/explorer-links
+```
+
+```json
+{
+  "id": "exl_...",
+  "url": "https://approve.attesso.com/explorer#token=...",
+  "expires_at": "2027-01-09T12:00:00Z"
+}
+```
+
+- Only an `ALLOW` authorization can be linked. Any other decision answers
+  `409 RESOURCE_STATE_CONFLICT`.
+- There is no `Idempotency-Key`: a retry mints a second link.
+- The URL carries a random 32-byte token in its fragment. Browsers never send
+  the fragment to a server, the page removes it from the address bar before its
+  first network call, and the database stores only the token's SHA-256.
+- A link lasts a fixed seven days and can be revoked at any time:
+
+```sh
+curl -sS -X POST \
+  -H "Authorization: Bearer $ATTESSO_API_KEY" \
+  https://api.attesso.com/v1/explorer-links/$EXPLORER_LINK_ID/revocation
+```
+
+Revocation is immediate and idempotent. A malformed, unknown, expired or
+revoked token all answer the same `404`.
+
+## What the recipient sees
+
+The page shows one verdict, the exact terms the customer approved, the payment
+the agent asked for, the numbered trail and every check that ran.
+
+- **Checks out**: every check passed.
+- **Checks out, N steps attested by Attesso**: the record is valid, while N
+  steps are signed by Attesso but not yet in the public record log (the record
+  log checkpoints on a cycle), or the approval predates challenge v2 and its
+  binding is labelled "binding attested by Attesso".
+- **Does not verify**: a check failed and the page names it.
+
+### The checks
+
+The browser runs all of these with WebCrypto against
+`https://api.attesso.com/.well-known/jwks.json` (record signing key) and
+`https://api.attesso.com/.well-known/record-log-jwks.json` (record log key):
+
+| Check | What it proves |
+|---|---|
+| `record_signature` | The record envelope is an ES256 signature by Attesso's published key over the exact bytes served. |
+| `event_digests` | Each event is a canonical evidence event with increasing sequence numbers, hashed from the exact bytes served. |
+| `inclusion` | Each covered event is a leaf of the checkpointed RFC 6962 record tree at the position its audit path proves. |
+| `checkpoint_signature` | The checkpoint is signed by Attesso's published log key. |
+| `terms` | The policy bytes hash to the approved policy digest and the recorded decision is under those exact terms. |
+| `passkey` | The approving passkey assertion verifies over the recorded client data and authenticator data, with user presence and verification set. |
+| `binding` | The challenge recomputes from the exact terms, session, ceremony and nonce, so the passkey approved these terms. |
+
+### The record
+
+The record format is `attesso.explorer.record.v1`. It carries that mandate's
+and that authorization's events (`mandate.created`, the
+`approval_session.used` proof, `mandate.approved`, `authorization.created` and
+that authorization's later transitions, plus mandate revocation or expiry),
+the terms, the latest record checkpoint with its inclusion proofs and any time
+anchors. Other authorizations and organization data are not part of it.
+
+**Download record** saves the signed envelope. The recipient can open
+`https://approve.attesso.com/explorer` without a token and choose that file to
+verify it again, with or without the link still being alive.
+
+## Playground
+
+On the test plane, the public playground's evidence panel has a **Check it in
+the explorer** button. It mints a link for the allowed authorization and opens
+`approve-staging.attesso.com/explorer`, so every step from passkey approval to
+a verified record can be tried without an integration.
+
+## Limits
+
+- The link is a bearer capability: anyone holding the URL can view that
+  authorization's record until the link expires or is revoked.
+- The record covers Attesso's authorization: the approval, the decision under
+  the mandate and the reported lifecycle. It is not proof that an external
+  provider settled funds.
+- `attesso.com/explorer` redirects to `approve.attesso.com/explorer` and keeps
+  the token fragment intact.
+
+See also: [Verify evidence](/guides/verify-evidence) and
+[Check the record](/guides/check-the-record).

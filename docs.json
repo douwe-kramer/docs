@@ -62,6 +62,7 @@
           "guides/connect-payment-method",
           "guides/verify-evidence",
           "guides/check-the-record",
+          "guides/explorer",
           "guides/webhooks"
         ]
       },
